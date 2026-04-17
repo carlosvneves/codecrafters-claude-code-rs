@@ -10,6 +10,33 @@ struct Args {
     prompt: String,
 }
 
+// Example of tool structure:
+/*
+{
+  "type": "function",
+  "function": {
+    "name": "Read",
+    "description": "Read and return the contents of a file",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string",
+          "description": "The path to the file to read"
+        }
+      },
+      "required": ["file_path"]
+    }
+  }
+}
+*/
+
+struct Tool {
+    name: String,
+    type_: String,
+    function: String,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
@@ -28,6 +55,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let client = Client::with_config(config);
 
+    let read_tool = json!(
+            {
+      "type": "function",
+      "function": {
+        "name": "Read",
+        "description": "Read and return the contents of a file",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "file_path": {
+              "type": "string",
+              "description": "The path to the file to read"
+            }
+          },
+          "required": ["file_path"]
+        }
+      }
+    }
+        );
+
     #[allow(unused_variables)]
     let response: Value = client
         .chat()
@@ -39,6 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             ],
             "model": "anthropic/claude-haiku-4.5",
+            "tools": [read_tool]
         }))
         .await?;
 

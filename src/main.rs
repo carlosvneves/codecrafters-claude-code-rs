@@ -104,6 +104,16 @@ impl ToolHandler {
                 let contents = std::fs::read_to_string(file_path)?;
                 Ok(contents)
             }
+            "Write" => {
+                let file_path = arguments["file_path"]
+                    .as_str()
+                    .ok_or("file_path is required")?;
+                let content = arguments["content"]
+                    .as_str()
+                    .ok_or("content is required")?;
+                std::fs::write(file_path, content)?;
+                Ok("Created the file".to_string())
+            }
             _ => Err(format!("Unknown function: {}", function_name).into()),
         }
     }
@@ -151,7 +161,59 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     };
 
+//     {
+//   "type": "function",
+//   "function": {
+//     "name": "Write",
+//     "description": "Write content to a file",
+//     "parameters": {
+//       "type": "object",
+//       "required": ["file_path", "content"],
+//       "properties": {
+//         "file_path": {
+//           "type": "string",
+//           "description": "The path of the file to write to"
+//         },
+//         "content": {
+//           "type": "string",
+//           "description": "The content to write to the file"
+//         }
+//       }
+//     }
+//   }
+// }
+    let write_tool = ToolSpec {
+        type_field: "function",
+        function: ToolFunctionSpec {
+            name: "Write",
+            description: "Write content to a file",
+            parameters: ToolParametersSpec {
+                type_field: "object",
+                properties: {
+                    let mut props = HashMap::new();
+                    props.insert(
+                        "file_path".to_string(),
+                        ToolPropertySpec {
+                            type_field: "string",
+                            description: "The path of the file to write to",
+                        },
+                    );
+                    props.insert(
+                        "content".to_string(),
+                        ToolPropertySpec {
+                            type_field: "string",
+                            description: "The content to write to the file",
+                        },
+                    );
+                    props
+                },
+                required: vec!["file_path", "content"],
+            },
+        },
+    };
+
     let read_tool_value = read_tool.to_value();
+    let write_tool_value = write_tool.to_value();
 
     let mut messages = vec![json!({
         "role": "user",
@@ -164,7 +226,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .create_byot(json!({
                 "messages": messages,
                 "model": "anthropic/claude-haiku-4.5",
-                "tools": [read_tool_value]
+                "tools": [read_tool_value, write_tool_value]
             }))
             .await?;
         let assistant_message = &response["choices"][0]["message"];

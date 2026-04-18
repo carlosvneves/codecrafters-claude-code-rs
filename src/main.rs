@@ -1,10 +1,8 @@
 use async_openai::{Client, config::OpenAIConfig};
 use clap::Parser;
 use serde_json::{Value, json};
-use std::{env, process};
 use std::collections::HashMap;
-
-
+use std::{env, process};
 
 #[derive(Parser)]
 #[command(author, version, about)]
@@ -13,26 +11,6 @@ struct Args {
     prompt: String,
 }
 
-// Example of tool structure:
-/*
-{
-  "type": "function",
-  "function": {
-    "name": "Read",
-    "description": "Read and return the contents of a file",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "file_path": {
-          "type": "string",
-          "description": "The path to the file to read"
-        }
-      },
-      "required": ["file_path"]
-    }
-  }
-}
-*/
 #[derive(Debug, Clone)]
 struct ToolSpec {
     type_field: &'static str,
@@ -90,7 +68,6 @@ impl ToolSpec {
         })
     }
 }
-
 
 #[derive(Debug, Clone)]
 struct ToolHandler {
@@ -173,38 +150,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         },
     };
-    
+
     let read_tool_value = read_tool.to_value();
 
-    #[allow(unused_variables)]
-    let response: Value = client
-        .chat()
-        .create_byot(json!({
-            "messages": [
-                {
-                    "role": "user",
-                    "content": args.prompt
-                }
-            ],
-            "model": "anthropic/claude-haiku-4.5",
-            "tools": [read_tool_value]
-        }))
-        .await?;
+    let mut messages = vec![json!({
+        "role": "user",
+        "content": args.prompt
+    })];
 
-    let tool_calls = response["choices"][0]["message"]["tool_calls"].as_array();
+    loop {
+        let response: Value = client
+            .chat()
+            .create_byot(json!({
+                "messages": messages,
+                "model": "anthropic/claude-haiku-4.5",
+                "tools": [read_tool_value]
+            }))
+            .await?;
+        let assistant_message = &response["choices"][0]["message"];
 
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
-    eprintln!("Logs from your program will appear here!");
+        messages.push(assistant_message.clone());
 
-    if let Some(calls) = tool_calls {
-        let tool_call = ToolHandler::new(calls[0].clone());
-        match tool_call.execute() {
-            Ok(result) => println!("{}", result),
-            Err(e) => eprintln!("Error executing tool: {}", e),
+        let tool_calls = response["choices"][0]["message"]["tool_calls"].as_array();
+
+        if tool_calls.is_none() || tool_calls.unwrap().is_empty(){
+            println!("{}", assistant_message["content"].as_str().unwrap_or(""));
+            break;
         }
-    } else {
-        if let Some(content) = response["choices"][0]["message"]["content"].as_str() {
-            println!("{}", content);
+
+        for call in tool_calls.unwrap() {
+            let tool_call = ToolHandler::new(call.clone());
+            match tool_call.execute() {
+                Ok(result) => {
+                      messages.push(json!({
+                        "role": "tool",
+                        "tool_call_id": call["id"].as_str(),
+                        "content": result
+                    }));
+                }
+                Err(e) => {
+                    eprintln!("Error executing tool: {}", e);
+                    continue;
+
+                }
+            }
         }
     }
 

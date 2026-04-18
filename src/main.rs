@@ -108,11 +108,19 @@ impl ToolHandler {
                 let file_path = arguments["file_path"]
                     .as_str()
                     .ok_or("file_path is required")?;
-                let content = arguments["content"]
-                    .as_str()
-                    .ok_or("content is required")?;
+                let content = arguments["content"].as_str().ok_or("content is required")?;
                 std::fs::write(file_path, content)?;
                 Ok("Created the file".to_string())
+            }
+            "Bash" => {
+                let command = arguments["command"]
+                    .as_str()
+                    .ok_or("command is required")?;
+                let output = std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(command)
+                    .output()?;
+                Ok(String::from_utf8_lossy(&output.stdout).to_string())
             }
             _ => Err(format!("Unknown function: {}", function_name).into()),
         }
@@ -161,27 +169,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     };
 
-//     {
-//   "type": "function",
-//   "function": {
-//     "name": "Write",
-//     "description": "Write content to a file",
-//     "parameters": {
-//       "type": "object",
-//       "required": ["file_path", "content"],
-//       "properties": {
-//         "file_path": {
-//           "type": "string",
-//           "description": "The path of the file to write to"
-//         },
-//         "content": {
-//           "type": "string",
-//           "description": "The content to write to the file"
-//         }
-//       }
-//     }
-//   }
-// }
     let write_tool = ToolSpec {
         type_field: "function",
         function: ToolFunctionSpec {
@@ -211,9 +198,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         },
     };
+    let bash_tool = ToolSpec {
+        type_field: "function",
+        function: ToolFunctionSpec {
+            name: "Bash",
+            description: "Execute a shell command",
+            parameters: ToolParametersSpec {
+                type_field: "object",
+                properties: {
+                    let mut props = HashMap::new();
+                    props.insert(
+                        "command".to_string(),
+                        ToolPropertySpec {
+                            type_field: "string",
+                            description: "The command to execute",
+                        },
+                    );
+                    props
+                },
+                required: vec!["command"],
+            },
+        },
+    };
 
     let read_tool_value = read_tool.to_value();
     let write_tool_value = write_tool.to_value();
+    let bash_tool_value = bash_tool.to_value();
 
     let mut messages = vec![json!({
         "role": "user",
@@ -226,7 +236,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .create_byot(json!({
                 "messages": messages,
                 "model": "anthropic/claude-haiku-4.5",
-                "tools": [read_tool_value, write_tool_value]
+                "tools": [read_tool_value, write_tool_value, bash_tool_value]
             }))
             .await?;
         let assistant_message = &response["choices"][0]["message"];
@@ -235,7 +245,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let tool_calls = response["choices"][0]["message"]["tool_calls"].as_array();
 
-        if tool_calls.is_none() || tool_calls.unwrap().is_empty(){
+        if tool_calls.is_none() || tool_calls.unwrap().is_empty() {
             println!("{}", assistant_message["content"].as_str().unwrap_or(""));
             break;
         }
@@ -244,7 +254,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let tool_call = ToolHandler::new(call.clone());
             match tool_call.execute() {
                 Ok(result) => {
-                      messages.push(json!({
+                    messages.push(json!({
                         "role": "tool",
                         "tool_call_id": call["id"].as_str(),
                         "content": result
@@ -253,7 +263,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(e) => {
                     eprintln!("Error executing tool: {}", e);
                     continue;
-
                 }
             }
         }
